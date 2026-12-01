@@ -1,24 +1,27 @@
 {
-  "name": "traveltrip",
-  "version": "1.0.0",
+  "name": "evolutiontrip",
+  "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "prisma generate && next build",
-    "start": "next start",
-    "postinstall": "prisma generate"
+    "build": "next build",
+    "start": "node server.js",
+    "start:next": "next start -p $PORT"
   },
   "dependencies": {
-    "@prisma/client": "^5.19.1",
-    "bcryptjs": "^2.4.3",
-    "cookie": "^0.6.0",
-    "jsonwebtoken": "^9.0.2",
-    "next": "14.2.35",
+    "next": "14.2.5",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "resend": "^3.5.0"
+    "lucide-react": "0.383.0",
+    "@supabase/supabase-js": "2.45.4",
+    "@supabase/ssr": "0.5.1"
   },
   "devDependencies": {
-    "prisma": "^5.19.1"
+    "autoprefixer": "10.4.19",
+    "postcss": "8.4.38",
+    "tailwindcss": "3.4.4"
+  },
+  "engines": {
+    "node": ">=18.18.0"
   }
 }
