@@ -3906,13 +3906,44 @@ function HostAuthScreen({ onSuccess }) {
   const AUTH_PURPLE_DARK = "#2E1560";
   const AUTH_CORAL = "#E8768C";
   const AUTH_CORAL_DARK = "#D96481";
-  const [mode, setMode] = useState("login"); // "register" | "login" | "forgot"
+  const [mode, setMode] = useState("login"); // "register" | "login" | "forgot" | "confirm"
   const [remember, setRemember] = useState(true);
   const [form, setForm] = useState({ structureName: "", fullName: "", email: "", password: "", confirm: "" });
   const [resetEmail, setResetEmail] = useState("");
   const [resetSent, setResetSent] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Schermata "conferma email": indirizzo in attesa, messaggio di esito
+  // e pausa di 60s tra un reinvio e l'altro (evita il blocco anti-spam).
+  const [pendingEmail, setPendingEmail] = useState("");
+  const [resendMsg, setResendMsg] = useState("");
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const resendConfirmation = async () => {
+    if (!pendingEmail || cooldown > 0 || loading) return;
+    setError("");
+    setResendMsg("");
+    setLoading(true);
+    const supabase = createClient();
+    const { error: resendError } = await supabase.auth.resend({ type: "signup", email: pendingEmail });
+    setLoading(false);
+    if (resendError) {
+      setError(
+        /rate limit|seconds|too many/i.test(resendError.message || "")
+          ? "Troppi invii ravvicinati: attendete qualche minuto e riprovate."
+          : resendError.message || "Impossibile reinviare l'email, riprovate."
+      );
+    } else {
+      setResendMsg("Email inviata di nuovo. Controllate anche la cartella spam/posta indesiderata.");
+      setCooldown(60);
+    }
+  };
 
   // Trasforma "La Terrazza sul Mare" in "la-terrazza-sul-mare-8k2p" (slug
   // univoco usato nell'URL pubblico della struttura, es. /g/[slug]).
@@ -3965,8 +3996,10 @@ function HostAuthScreen({ onSuccess }) {
         if (!userId) {
           setLoading(false);
           setError("");
-          alert("Controllate la vostra email per confermare l'account, poi tornate qui ad accedere.");
-          setMode("login");
+          setPendingEmail(form.email.trim());
+          setResendMsg("");
+          setCooldown(60);
+          setMode("confirm");
           return;
         }
 
@@ -3987,8 +4020,10 @@ function HostAuthScreen({ onSuccess }) {
         } else {
           setLoading(false);
           setError("");
-          alert("Account creato. Controllate la vostra email per confermare l'account, poi tornate qui ad accedere.");
-          setMode("login");
+          setPendingEmail(form.email.trim());
+          setResendMsg("");
+          setCooldown(60);
+          setMode("confirm");
           return;
         }
       } else {
@@ -4000,6 +4035,15 @@ function HostAuthScreen({ onSuccess }) {
         onSuccess();
       }
     } catch (err) {
+      // Account esistente ma email mai confermata: porta alla schermata
+      // con il pulsante "Rinvia il codice" invece di un errore generico.
+      if (/not confirmed/i.test(err.message || "")) {
+        setPendingEmail(form.email.trim());
+        setResendMsg("");
+        setMode("confirm");
+        setLoading(false);
+        return;
+      }
       setError(
         err.message?.includes("already registered") ? "Questa email è già registrata: provate ad accedere." :
         err.message?.includes("Invalid login") ? "Email o password non corrette." :
@@ -4042,11 +4086,44 @@ function HostAuthScreen({ onSuccess }) {
             I CONSIGLI PER I TUOI OSPITI
           </p>
           <p className="mt-1" style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "22px", fontWeight: 800, color: mode === "login" ? AUTH_CORAL : PARCHMENT }}>
-            {mode === "register" ? "Create il vostro account gratuito" : mode === "forgot" ? "Reimpostate la password" : "Login"}
+            {mode === "register" ? "Create il vostro account gratuito" : mode === "forgot" ? "Reimpostate la password" : mode === "confirm" ? "Confermate la vostra email" : "Login"}
           </p>
         </div>
 
-        {mode === "forgot" ? (
+        {mode === "confirm" ? (
+          <div className="px-6 pt-6 pb-6 text-center">
+            <div className="w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-3 border-2" style={{ borderColor: AUTH_CORAL, borderStyle: "dashed" }}>
+              <Mail size={20} color={AUTH_CORAL} />
+            </div>
+            <p style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "13px", color: INK, fontWeight: 600 }}>Controllate la vostra email</p>
+            <p style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "11.5px", color: "#8A8371", marginTop: "4px" }}>
+              Abbiamo inviato il messaggio di conferma a <strong>{pendingEmail}</strong>. Cliccate sul link ricevuto, poi tornate qui ad accedere.
+            </p>
+            <p style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "11px", color: "#8A8371", marginTop: "8px" }}>
+              Non arriva? Controllate la cartella spam/posta indesiderata, poi usate il pulsante qui sotto.
+            </p>
+            {resendMsg && <p style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "11.5px", color: TEAL, marginTop: "10px" }}>{resendMsg}</p>}
+            {error && <p style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "11.5px", color: AUTH_CORAL_DARK, marginTop: "10px" }}>{error}</p>}
+            <button
+              type="button"
+              onClick={resendConfirmation}
+              disabled={cooldown > 0 || loading}
+              className="w-full py-3 rounded-full mt-4 active:scale-[0.98] transition-transform"
+              style={{ backgroundColor: AUTH_CORAL, opacity: cooldown > 0 || loading ? 0.55 : 1 }}
+            >
+              <span style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "13px", fontWeight: 600, color: PARCHMENT }}>
+                {loading ? "Invio in corso..." : cooldown > 0 ? `Rinvia il codice (${cooldown}s)` : "Rinvia il codice"}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setMode("login"); setError(""); setResendMsg(""); }}
+              className="w-full py-2 mt-1"
+            >
+              <span style={{ fontFamily: "'Work Sans', sans-serif", fontSize: "11.5px", color: "#8A8371" }}>← Torna al login</span>
+            </button>
+          </div>
+        ) : mode === "forgot" ? (
           <form onSubmit={submitReset} noValidate className="px-6 pt-6 pb-6 space-y-3">
             {resetSent ? (
               <div className="text-center py-2">
